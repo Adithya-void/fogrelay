@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FogRelay — Bengaluru Corridor Visibility Map</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <div>
+        <h1>FogRelay</h1>
+        <p class="subtitle">Real-Time Highway Visibility Intelligence &bull; ap-south-1</p>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <span id="mode-badge" class="badge badge-demo">DEMO MODE</span>
+
+      <div class="time-warp-group" role="group" aria-label="Time-Warp Decay Preview">
+        <span class="control-label">Time-Warp:</span>
+        <button type="button" class="btn-chip active" data-offset="0">Now</button>
+        <button type="button" class="btn-chip" data-offset="15">+15m</button>
+        <button type="button" class="btn-chip" data-offset="30">+30m</button>
+        <button type="button" class="btn-chip" data-offset="60">+60m</button>
+      </div>
+
+      <button type="button" id="toggle-upload-btn" class="btn-primary">
+        + Report Road Fog
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar" aria-label="Corridor Controls and Status">
+      <section class="panel-card">
+        <h2>Corridor Quick Jump</h2>
+        <div class="corridor-buttons">
+          <button type="button" class="btn-corridor" data-lat="12.8452" data-lon="77.6602" data-zoom="13">
+            Electronic City / Hosur Rd
+          </button>
+          <button type="button" class="btn-corridor" data-lat="12.8756" data-lon="77.5415" data-zoom="13">
+            NICE Road South
+          </button>
+          <button type="button" class="btn-corridor" data-lat="13.1420" data-lon="77.6190" data-zoom="12">
+            Kempegowda Airport Rd
+          </button>
+        </div>
+      </section>
+
+      <section class="panel-card">
+        <h2>Active Corridors</h2>
+        <div id="corridor-list" class="corridor-list"></div>
+      </section>
+
+      <section class="panel-card">
+        <h2>Legend (Opacity = Confidence)</h2>
+        <ul class="legend">
+          <li><span class="swatch clear"></span> CLEAR (0–24)</li>
+          <li><span class="swatch haze"></span> HAZE (25–49)</li>
+          <li><span class="swatch moderate"></span> MODERATE (50–74)</li>
+          <li><span class="swatch dense"></span> DENSE_FOG (75–100)</li>
+        </ul>
+      </section>
+
+      <section class="panel-card">
+        <h2>Backend API Endpoint</h2>
+        <div class="api-config-row">
+          <input
+            type="url"
+            id="api-base-input"
+            placeholder="https://...execute-api.ap-south-1.amazonaws.com"
+            aria-label="API Base URL"
+          />
+          <button type="button" id="save-api-btn" class="btn-secondary">Connect</button>
+        </div>
+        <p class="hint">Leave blank to run with local Bengaluru corridor demo data.</p>
+      </section>
+    </aside>
+
+    <section class="map-shell">
+      <div id="map" role="application" aria-label="Bengaluru Fog Visibility Map"></div>
+    </section>
+  </main>
+
+  <dialog id="upload-dialog" class="upload-dialog">
+    <form id="upload-form" method="dialog" class="upload-form">
+      <div class="dialog-header">
+        <h2>Submit Corridor Road Photo</h2>
+        <button type="button" id="close-upload-btn" class="btn-secondary">Close</button>
+      </div>
+
+      <label class="field">
+        <span>Corridor Preset</span>
+        <select id="upload-corridor">
+          <option value="12.8452,77.6602,Electronic City Elevated Expy">Electronic City Elevated Expy</option>
+          <option value="12.8756,77.5415,NICE Road Toll Corridor">NICE Road Toll Corridor</option>
+          <option value="13.1420,77.6190,Kempegowda Airport Rd">Kempegowda Airport Rd</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Road Frame (JPEG / PNG / WebP)</span>
+        <input type="file" id="upload-file" accept="image/jpeg,image/png,image/webp" required />
+      </label>
+
+      <p id="upload-status" class="upload-status" aria-live="polite"></p>
+
+      <div class="dialog-actions">
+        <button type="submit" class="btn-primary">Upload &amp; Analyze</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+  ></script>
+  <script src="app.js"></script>
+</body>
+</html>

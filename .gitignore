@@ -1,0 +1,10 @@
+.aws-sam/
+.venv/
+.env
+.env.*
+*.pem
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+sample_data/tmp_*

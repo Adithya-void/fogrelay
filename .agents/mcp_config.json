@@ -1,0 +1,41 @@
+{
+  "mcpServers": {
+    "aws-knowledge": {
+      "serverUrl": "https://knowledge-mcp.global.api.aws"
+    },
+    "aws-serverless": {
+      "command": "uv",
+      "args": [
+        "tool",
+        "run",
+        "--from",
+        "awslabs.aws-serverless-mcp-server@latest",
+        "awslabs.aws-serverless-mcp-server.exe",
+        "--allow-write"
+      ],
+      "env": {
+        "AWS_REGION": "ap-south-1",
+        "AWS_PROFILE": "default",
+        "FASTMCP_LOG_LEVEL": "ERROR"
+      },
+      "timeoutSeconds": 600
+    },
+    "aws-iac": {
+      "command": "uv",
+      "args": [
+        "tool",
+        "run",
+        "--with",
+        "fastmcp<4",
+        "--from",
+        "awslabs.aws-iac-mcp-server@latest",
+        "awslabs.aws-iac-mcp-server.exe"
+      ],
+      "env": {
+        "AWS_REGION": "ap-south-1",
+        "AWS_PROFILE": "default",
+        "FASTMCP_LOG_LEVEL": "ERROR"
+      }
+    }
+  }
+}

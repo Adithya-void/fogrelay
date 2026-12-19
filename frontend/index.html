@@ -3,16 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>FogRelay — Real-Time Road Visibility Console</title>
+  <meta name="description" content="Real-time highway fog visibility scoring and crowd verification for Bengaluru corridors." />
+  <title>FogRelay: Bengaluru Corridor Visibility</title>
   <link
     rel="icon"
     type="image/svg+xml"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f172a' stroke-width='2'%3E%3Crect x='2' y='2' width='20' height='20' rx='5' fill='%23ffffff'/%3E%3Cpath d='M5 10.5H19' stroke-dasharray='2.5 2.5'/%3E%3Cpath d='M6 15H18' stroke-linecap='round'/%3E%3Cpath d='M9 18.5H15' stroke-linecap='round'/%3E%3C/svg%3E"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2318181b' stroke-width='1.5'%3E%3Crect x='2' y='2' width='20' height='20' rx='4' fill='%23ffffff'/%3E%3Cpath d='M5 10.5H19' stroke-dasharray='2 2'/%3E%3Cpath d='M6 14.5H18'/%3E%3Cpath d='M9 18H15'/%3E%3C/svg%3E"
   />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
     rel="stylesheet"
   />
   <link
@@ -24,36 +25,35 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Full-bleed interactive map -->
-    <div id="map" role="application" aria-label="Real-time road fog visibility map"></div>
+    <div id="map" role="application" aria-label="Real-time road visibility map"></div>
 
-    <!-- Floating Top Command Bar -->
     <header class="floating-topbar">
       <div class="brand-cluster">
         <div class="brand-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <rect x="2" y="2" width="20" height="20" rx="5" stroke="currentColor" stroke-width="1.8" />
-            <path d="M5 10.5H19" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2.5" />
-            <path d="M6 15H18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-            <path d="M9 18.5H15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="3" y="3" width="18" height="18" rx="4" />
+            <path d="M6 10h12" stroke-dasharray="2 2" />
+            <path d="M6 14h12" />
+            <path d="M9 18h6" />
           </svg>
         </div>
-        <div class="brand-text">
-          <h1>FogRelay</h1>
-          <span id="mode-badge" class="status-pill status-live">LIVE</span>
-        </div>
+        <h1>FogRelay</h1>
+        <span id="mode-badge" class="status-tag status-live">Live</span>
 
-        <div class="divider-v" aria-hidden="true"></div>
+        <span class="hairline-v" aria-hidden="true"></span>
 
-        <button type="button" id="locate-btn" class="gps-pill" title="Detect my GPS location">
-          <span class="gps-dot" aria-hidden="true"></span>
+        <button type="button" id="locate-btn" class="loc-btn" title="Detect my GPS location">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+          </svg>
           <span id="gps-label" class="mono">Locate GPS</span>
         </button>
       </div>
 
       <div class="action-cluster">
-        <div class="segmented" role="group" aria-label="Time-Warp Decay Preview">
-          <span class="seg-label">Decay</span>
+        <div class="segmented" role="group" aria-label="Time-Warp decay preview">
+          <span class="seg-label">Time-Warp</span>
           <button type="button" class="seg-btn active" data-offset="0">Now</button>
           <button type="button" class="seg-btn" data-offset="15">+15m</button>
           <button type="button" class="seg-btn" data-offset="30">+30m</button>
@@ -61,38 +61,36 @@
         </div>
 
         <button type="button" id="refresh-btn" class="icon-btn" title="Refresh live data" aria-label="Refresh live data">
-          <span id="sync-label" class="mono">—</span>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-            <polyline points="21 3 21 9 15 9" />
+          <span id="sync-label" class="mono">0s</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+            <path d="M20 4v5h-5" />
           </svg>
         </button>
 
-        <button type="button" id="capture-open-btn" class="btn-capture">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-            <circle cx="12" cy="13" r="4" />
+        <button type="button" id="capture-open-btn" class="btn-primary">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M21 18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h3l2-2.5h4L16 7h3a2 2 0 0 1 2 2z" />
+            <circle cx="12" cy="13" r="3.2" />
           </svg>
-          <span>Capture Photo</span>
+          <span>Capture photo</span>
         </button>
       </div>
     </header>
 
-    <!-- Map-Pick Banner (shown when picking exact coordinates on map) -->
     <div id="pick-banner" class="pick-banner hidden" role="status">
-      <span>Click anywhere on the map to pin your exact photo location</span>
+      <span>Click the map to pin your exact photo location</span>
       <button type="button" id="pick-cancel-btn" class="btn-ghost-sm">Cancel</button>
     </div>
 
-    <!-- Left Floating Corridor Rail -->
-    <aside id="left-rail" class="floating-rail left-rail" aria-label="Nearby corridors">
+    <aside id="left-rail" class="floating-rail left-rail" aria-label="Corridors">
       <div class="rail-header">
         <div>
           <h2>Corridors</h2>
-          <p id="rail-subtitle" class="muted-xs">Sorted by distance</p>
+          <p id="rail-subtitle" class="meta-text">Nearest first when GPS is active</p>
         </div>
         <button type="button" id="settings-toggle-btn" class="btn-ghost-sm" aria-expanded="false">
-          Settings
+          Options
         </button>
       </div>
 
@@ -102,11 +100,11 @@
           <input type="checkbox" id="toggle-grid" checked />
         </label>
         <label class="toggle-row">
-          <span>Auto-refresh (15s)</span>
+          <span>Auto-refresh every 15s</span>
           <input type="checkbox" id="toggle-autorefresh" checked />
         </label>
         <div class="api-override">
-          <label for="api-base-input">API Endpoint</label>
+          <label for="api-base-input">API endpoint</label>
           <div class="api-row">
             <input
               type="url"
@@ -119,18 +117,18 @@
         </div>
       </div>
 
-      <div class="kpi-strip">
-        <div class="kpi">
-          <span class="kpi-label">Cells</span>
-          <span id="kpi-cells" class="kpi-value mono">0</span>
+      <div class="summary-row">
+        <div class="summary-cell">
+          <span class="summary-label">Cells</span>
+          <span id="kpi-cells" class="summary-value mono">0</span>
         </div>
-        <div class="kpi">
-          <span class="kpi-label">Dense</span>
-          <span id="kpi-dense" class="kpi-value mono">0</span>
+        <div class="summary-cell">
+          <span class="summary-label">Dense fog</span>
+          <span id="kpi-dense" class="summary-value mono">0</span>
         </div>
-        <div class="kpi">
-          <span class="kpi-label">Min Vis</span>
-          <span id="kpi-vis" class="kpi-value mono">—</span>
+        <div class="summary-cell">
+          <span class="summary-label">Min vis</span>
+          <span id="kpi-vis" class="summary-value mono">--</span>
         </div>
       </div>
 
@@ -138,58 +136,58 @@
 
       <div class="legend-footer">
         <div class="legend-grid">
-          <span><i class="dot clear"></i>CLEAR 0–24</span>
-          <span><i class="dot haze"></i>HAZE 25–49</span>
-          <span><i class="dot moderate"></i>MOD 50–74</span>
-          <span><i class="dot dense"></i>DENSE 75+</span>
+          <span><i class="swatch clear"></i>Clear 0 to 24</span>
+          <span><i class="swatch haze"></i>Haze 25 to 49</span>
+          <span><i class="swatch moderate"></i>Moderate 50 to 74</span>
+          <span><i class="swatch dense"></i>Dense 75+</span>
         </div>
         <div class="opacity-scale">
           <span class="mono">25%</span>
           <div class="opacity-bar" aria-hidden="true"></div>
-          <span class="mono">100% conf</span>
+          <span class="mono">100% confidence</span>
         </div>
       </div>
     </aside>
 
-    <!-- Right Slide-Over Inspector Drawer -->
-    <aside id="inspector-drawer" class="floating-rail right-rail hidden" aria-label="Corridor telemetry inspector">
+    <aside id="inspector-drawer" class="floating-rail right-rail hidden" aria-label="Corridor inspector">
       <div class="rail-header">
         <div class="inspector-title-wrap">
           <div id="inspector-provenance" class="provenance-row"></div>
           <h2 id="inspector-title">Select a corridor</h2>
-          <p id="inspector-coords" class="mono muted-xs"></p>
+          <div id="inspector-coords" class="meta-tokens mono"></div>
         </div>
-        <button type="button" id="inspector-close-btn" class="icon-close" aria-label="Close inspector">×</button>
+        <button type="button" id="inspector-close-btn" class="icon-close" aria-label="Close inspector">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
       </div>
       <div id="inspector-body" class="inspector-body"></div>
     </aside>
 
-    <!-- Mobile Rail Toggle -->
     <button type="button" id="mobile-rail-btn" class="mobile-rail-btn">
       Corridors (<span id="mobile-count">0</span>)
     </button>
   </div>
 
-  <!-- Live Camera Capture & Upload Modal -->
   <dialog id="capture-dialog" class="capture-dialog">
     <div class="dialog-head">
       <div>
-        <h2>Capture Road Frame</h2>
-        <p class="muted-xs">Live camera or upload — sky top 30% excluded from DCP scoring</p>
+        <h2>Capture road frame</h2>
+        <p class="meta-text">Top 30% sky region is excluded before DCP scoring</p>
       </div>
-      <button type="button" id="capture-close-btn" class="icon-close" aria-label="Close capture modal">×</button>
+      <button type="button" id="capture-close-btn" class="icon-close" aria-label="Close capture modal">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      </button>
     </div>
 
-    <div class="location-card">
-      <div class="location-main">
-        <span class="loc-label">Pinned Location</span>
-        <input
-          type="text"
-          id="capture-road-name"
-          placeholder="Detecting road name..."
-          aria-label="Road or corridor name"
-        />
-        <span id="capture-coords-label" class="mono muted-xs">No GPS fix yet — click Locate or Pick on map</span>
+    <div class="location-bar">
+      <div class="location-fields">
+        <label for="capture-road-name" class="field-label">Location label</label>
+        <input type="text" id="capture-road-name" placeholder="Detecting road name" />
+        <div id="capture-coords-label" class="meta-tokens mono">No GPS fix yet</div>
       </div>
       <div class="location-actions">
         <button type="button" id="capture-relocate-btn" class="btn-outline-sm">Locate</button>
@@ -198,48 +196,44 @@
     </div>
 
     <div class="viewfinder-shell">
-      <video id="camera-video" autoplay playsinline muted></video>
-      <img id="capture-preview-img" class="hidden" alt="Captured road frame preview" />
+      <video id="camera-video" autoplay playsinline muted poster="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 10'%3E%3Crect width='16' height='10' fill='%2318181b'/%3E%3C/svg%3E"></video>
+      <img id="capture-preview-img" class="hidden" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/%3E" alt="Captured road frame preview" />
 
-      <!-- Horizon & Sky-Crop Guide Overlay -->
       <div id="sky-guide" class="sky-guide" aria-hidden="true">
         <div class="sky-zone">
-          <span>TOP 30% — EXCLUDED FROM DCP</span>
+          <span class="mono">Top 30% sky excluded</span>
         </div>
-        <div class="horizon-line"></div>
+        <div class="horizon-reticle"></div>
       </div>
 
       <div id="camera-fallback-msg" class="camera-fallback hidden">
-        <p>Camera unavailable or permission denied.</p>
-        <p class="muted-xs">Use <strong>Upload from device</strong> below to select or shoot a photo.</p>
+        <p>Camera unavailable or permission denied</p>
+        <p class="meta-text">Choose Upload file below to select or take a photo</p>
       </div>
     </div>
 
     <div id="preflight-banner" class="preflight-banner hidden" role="status"></div>
 
     <div class="capture-controls">
-      <button type="button" id="snap-btn" class="btn-capture-lg">Snap Frame</button>
+      <button type="button" id="snap-btn" class="btn-primary flex-1">Snap frame</button>
       <button type="button" id="retake-btn" class="btn-outline hidden">Retake</button>
-      <button type="button" id="switch-cam-btn" class="btn-outline" title="Switch front/rear camera">Flip</button>
+      <button type="button" id="switch-cam-btn" class="btn-outline">Flip camera</button>
       <label class="btn-outline file-label">
-        <span>Upload File</span>
+        <span>Upload file</span>
         <input type="file" id="upload-file-input" accept="image/jpeg,image/png,image/webp" capture="environment" hidden />
       </label>
     </div>
 
-    <!-- Real-Time Pipeline Status Tracker -->
     <div id="pipeline-tracker" class="pipeline-tracker hidden" aria-live="polite">
-      <div class="pipe-step" data-step="upload">1. Upload to S3</div>
-      <div class="pipe-step" data-step="analyze">2. OpenCV DCP Score</div>
-      <div class="pipe-step" data-step="done">3. Pinned Live</div>
+      <div class="pipe-step" data-step="upload">Upload to S3</div>
+      <div class="pipe-step" data-step="analyze">DCP score</div>
+      <div class="pipe-step" data-step="done">Pinned live</div>
     </div>
     <p id="capture-status-msg" class="capture-status-msg" aria-live="polite"></p>
 
-    <div class="dialog-footer">
-      <button type="button" id="submit-frame-btn" class="btn-primary-full" disabled>
-        Analyze &amp; Pin Live Report
-      </button>
-    </div>
+    <button type="button" id="submit-frame-btn" class="btn-primary-full" disabled>
+      Analyze and pin report
+    </button>
   </dialog>
 
   <script

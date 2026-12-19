@@ -74,7 +74,7 @@
 
   function formatVisibility(meters) {
     const m = Number(meters);
-    if (!Number.isFinite(m) || m <= 0) return "—";
+    if (!Number.isFinite(m) || m <= 0) return "--";
     if (m >= 1000) return `~${(m / 1000).toFixed(1)} km`;
     return `~${Math.round(m)} m`;
   }
@@ -359,16 +359,16 @@
 
     const isSeed = corridor.source === "synthetic_seed" || rep.source === "synthetic_seed";
     const provHtml = `
-      <span class="tag ${isSeed ? "tag-seed" : "tag-live"}">${isSeed ? "DEMO SEED" : "LIVE CAPTURE"}</span>
+      <span class="tag ${isSeed ? "tag-seed" : "tag-live"}">${isSeed ? "Demo seed" : "Live capture"}</span>
       <span class="tag tag-${corridor.bucket}">${corridor.bucket}</span>
-      ${corridor.conflict_flag ? '<span class="tag tag-warn">CONFLICT</span>' : ""}
-      ${corridor.low_light ? '<span class="tag tag-warn">LOW LIGHT</span>' : ""}
-      ${corridor.glare_warning ? '<span class="tag tag-warn">GLARE RISK</span>' : ""}
+      ${corridor.conflict_flag ? '<span class="tag tag-warn">Conflict</span>' : ""}
+      ${corridor.low_light ? '<span class="tag tag-warn">Low light</span>' : ""}
+      ${corridor.glare_warning ? '<span class="tag tag-warn">Glare risk</span>' : ""}
     `;
     document.getElementById("inspector-provenance").innerHTML = provHtml;
     document.getElementById("inspector-title").textContent = resolveCorridorName(corridor);
-    document.getElementById("inspector-coords").textContent =
-      `${Number(corridor.lat).toFixed(5)}, ${Number(corridor.lon).toFixed(5)} · ${corridor.geohash6} · ${timeAgo(corridor.latest_epoch)}`;
+    document.getElementById("inspector-coords").innerHTML =
+      `<span>${Number(corridor.lat).toFixed(5)}, ${Number(corridor.lon).toFixed(5)}</span><span>${escapeHtml(corridor.geohash6)}</span><span>${timeAgo(corridor.latest_epoch)}</span>`;
 
     const body = document.getElementById("inspector-body");
     const tdPct = corridor.transmission_pct ?? rep.transmission_pct ?? 0;
@@ -377,23 +377,23 @@
 
     body.innerHTML = `
       <div class="section-block">
-        <h3>Raw vs CLAHE Enhancement</h3>
+        <h3>Raw vs CLAHE enhancement</h3>
         ${createSplitCompareHtml(rawUrl, claheUrl, `insp-${corridor.geohash6}`)}
       </div>
 
       <div class="metric-grid">
         <div class="metric-box">
-          <span class="m-label">Fog Score</span>
-          <span class="m-val mono">${corridor.fog_score}<span style="font-size:12px;color:#64748b">/100</span></span>
+          <span class="m-label">Fog score</span>
+          <span class="m-val mono">${corridor.fog_score}<span style="font-size:12px;color:var(--ink-muted)">/100</span></span>
           <span class="m-sub">${corridor.bucket}</span>
         </div>
         <div class="metric-box">
-          <span class="m-label">Est. Visibility</span>
+          <span class="m-label">Est. visibility</span>
           <span class="m-val mono">${formatVisibility(corridor.visibility_meters_est)}</span>
           <span class="m-sub">Single-frame DCP est.</span>
         </div>
         <div class="metric-box">
-          <span class="m-label">Advisory Speed</span>
+          <span class="m-label">Advisory speed</span>
           <span class="m-val mono" style="font-size:14px">${escapeHtml(corridor.advisory_speed_kmh || "Normal")}</span>
           <span class="m-sub">Indicative guidance</span>
         </div>
@@ -405,7 +405,7 @@
       </div>
 
       <div class="section-block">
-        <h3>CV Signal Breakdown</h3>
+        <h3>CV signal breakdown</h3>
         <div class="signal-row">
           <div class="signal-head"><span>DCP Transmission Deficit (55%)</span><span class="mono">${tdPct}%</span></div>
           <div class="bar-track"><div class="bar-fill" style="width:${tdPct}%"></div></div>
@@ -527,7 +527,7 @@
 
     document.getElementById("kpi-cells").textContent = String(state.corridors.length);
     document.getElementById("kpi-dense").textContent = String(denseCount);
-    document.getElementById("kpi-vis").textContent = Number.isFinite(minVis) ? formatVisibility(minVis) : "—";
+    document.getElementById("kpi-vis").textContent = Number.isFinite(minVis) ? formatVisibility(minVis) : "--";
     document.getElementById("mobile-count").textContent = String(state.corridors.length);
 
     if (state.selectedPk) {
@@ -608,7 +608,7 @@
     const gh6 = encodeGeohash6(lat, lon);
     state.userLocation = { lat, lon, accuracy_m, heading_deg, geohash6: gh6, roadName: "" };
     state.captureLocation = { ...state.userLocation };
-    document.getElementById("gps-label").textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)} · ${gh6}`;
+    document.getElementById("gps-label").textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)} (${gh6})`;
     updateCaptureLocationUi();
     if (fly) map.flyTo([lat, lon], 14, { duration: 0.7 });
     loadCorridors();
@@ -658,8 +658,8 @@
       roadInput.value = loc.roadName || `Corridor ${loc.geohash6}`;
       roadInput.dataset.auto = "1";
     }
-    const acc = loc.accuracy_m ? ` · ±${Math.round(loc.accuracy_m)}m` : "";
-    coordsEl.textContent = `${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)} · ${loc.geohash6}${acc}`;
+    const acc = loc.accuracy_m ? ` (±${Math.round(loc.accuracy_m)}m)` : "";
+    coordsEl.innerHTML = `<span>${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}</span><span>${loc.geohash6}${acc}</span>`;
   }
 
   // --- Camera Capture & Client-Side Compression ---

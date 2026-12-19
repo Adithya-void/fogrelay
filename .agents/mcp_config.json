@@ -15,7 +15,6 @@
       ],
       "env": {
         "AWS_REGION": "ap-south-1",
-        "AWS_PROFILE": "default",
         "FASTMCP_LOG_LEVEL": "ERROR"
       },
       "timeoutSeconds": 600
@@ -33,7 +32,6 @@
       ],
       "env": {
         "AWS_REGION": "ap-south-1",
-        "AWS_PROFILE": "default",
         "FASTMCP_LOG_LEVEL": "ERROR"
       }
     }

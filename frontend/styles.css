@@ -268,8 +268,9 @@ button:active {
 
 .board-section-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
+  gap: 8px;
   padding: 12px 16px;
   background: var(--paper-2);
   border-bottom: var(--rule-bar) solid var(--ink);
@@ -282,6 +283,13 @@ button:active {
   text-wrap: balance;
   overflow-wrap: break-word;
   min-width: 0;
+}
+
+.board-desc {
+  margin: 4px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-2);
 }
 
 .btn-square-sm {

@@ -216,15 +216,15 @@
   function createSplitCompareHtml(rawUrl, claheUrl, idPrefix) {
     return `
       <div class="split-compare" data-split="${escapeHtml(idPrefix)}">
-        <img src="${escapeHtml(claheUrl)}" alt="CLAHE enhanced preview" />
+        <img src="${escapeHtml(claheUrl)}" alt="Enhanced visibility preview" />
         <div class="split-overlay">
           <img src="${escapeHtml(rawUrl)}" alt="Raw camera frame" />
         </div>
         <div class="split-handle"></div>
         <span class="split-label left">Raw</span>
-        <span class="split-label right">CLAHE</span>
+        <span class="split-label right">Enhanced</span>
       </div>
-      <input type="range" min="0" max="100" value="50" class="sr-range" aria-label="Raw vs CLAHE comparison slider" />
+      <input type="range" min="0" max="100" value="50" class="sr-range" aria-label="Raw vs Enhanced comparison slider" />
     `;
   }
 
@@ -413,7 +413,7 @@
     const body = document.getElementById("inspector-body");
     body.innerHTML = `
       <div class="section-block">
-        <h3>Raw vs CLAHE frame</h3>
+        <h3>Raw vs Enhanced frame</h3>
         ${createSplitCompareHtml(activeRep.raw_url || "", activeRep.clahe_url || "", `insp-${rawCorridor.geohash6}`)}
       </div>
 

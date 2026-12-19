@@ -6,14 +6,33 @@
     DENSE_FOG: "#ef4444",
   };
 
+  const DEFAULT_API_BASE = "https://d7y43adgij.execute-api.ap-south-1.amazonaws.com";
   const DEFAULT_CENTER = [12.905, 77.615];
   const HALF_LIFE_MINUTES = 25;
 
+  const CORRIDOR_LABELS = {
+    tdr1p4: "Electronic City Elevated Expy (Hosur Rd)",
+    tdr1hr: "NICE Road South Corridor",
+    tdr4y2: "Kempegowda Airport Rd (Yelahanka)",
+  };
+
+  function resolveCorridorName(corridor) {
+    const gh = corridor.geohash6 || "";
+    const rawName = corridor.corridor_name || "";
+    if (CORRIDOR_LABELS[gh] && (!rawName || rawName === `Corridor ${gh}` || rawName.startsWith("CELL#"))) {
+      return CORRIDOR_LABELS[gh];
+    }
+    return rawName || CORRIDOR_LABELS[gh] || `Corridor ${gh}`;
+  }
+
+  const storedApiBase = localStorage.getItem("fogrelay_api_base");
   const state = {
     apiBaseUrl: (
-      window.FOGRELAY_API_BASE ||
-      localStorage.getItem("fogrelay_api_base") ||
-      ""
+      window.FOGRELAY_API_BASE !== undefined
+        ? window.FOGRELAY_API_BASE
+        : storedApiBase !== null
+        ? storedApiBase
+        : DEFAULT_API_BASE
     ).replace(/\/+$/, ""),
     timeWarpMinutes: 0,
     corridors: [],
@@ -201,7 +220,7 @@
 
     return `
       <div class="popup-card">
-        <h3>${corridor.corridor_name}</h3>
+        <h3>${resolveCorridorName(corridor)}</h3>
         <div class="popup-badges">
           <span class="pill pill-${corridor.bucket}">${corridor.bucket} (${corridor.fog_score}/100)</span>
           <span class="pill" style="background:#e2e8f0">Confidence ${confPct}%</span>
@@ -285,7 +304,7 @@
       card.className = "corridor-item";
       card.innerHTML = `
         <div class="corridor-item-head">
-          <span>${corridor.corridor_name}</span>
+          <span>${resolveCorridorName(corridor)}</span>
           <span class="pill pill-${corridor.bucket}">${corridor.bucket}</span>
         </div>
         <div class="corridor-meta">

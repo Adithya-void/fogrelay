@@ -9,6 +9,7 @@ import uuid
 from typing import Any, Dict
 
 import boto3
+from botocore.config import Config
 
 _BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz"
 _ALLOWED_TYPES = {
@@ -24,7 +25,16 @@ _s3_client = None
 def _get_s3():
     global _s3_client
     if _s3_client is None:
-        _s3_client = boto3.client("s3")
+        region = os.environ.get("AWS_REGION", os.environ.get("AWS_DEFAULT_REGION", "ap-south-1"))
+        _s3_client = boto3.client(
+            "s3",
+            region_name=region,
+            endpoint_url=f"https://s3.{region}.amazonaws.com",
+            config=Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "virtual"},
+            ),
+        )
     return _s3_client
 
 

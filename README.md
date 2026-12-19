@@ -2,6 +2,12 @@
 
 FogRelay is a serverless, crowd-sourced highway fog visibility platform built for **AWS Winter Hacks (Dec 17–20, 2026)** targeting Indian highway corridors in `ap-south-1` (Mumbai). Drivers upload road snapshots directly via S3 presigned URLs; a containerized OpenCV Lambda scores fog density using sky-cropped Dark Channel Prior (DCP), Laplacian sharpness, and RMS contrast, generates a CLAHE-enhanced preview, and publishes confidence-decayed corridor maps to a zero-build Leaflet.js web app.
 
+## Live Deployment (`ap-south-1`)
+- **Web App (AWS Amplify):** `https://main.d2byenwprwo37r.amplifyapp.com`
+- **HTTP API (API Gateway):** `https://d7y43adgij.execute-api.ap-south-1.amazonaws.com`
+- **S3 Bucket:** `fogrelay-images-470441577081-ap-south-1`
+- **DynamoDB Table:** `fogrelay-FogReportsTable-19SS1LGPS2QLW`
+
 ## Architecture
 
 ```mermaid

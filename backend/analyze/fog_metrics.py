@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Tuple
+from typing import List, Tuple
 
 import cv2
 import numpy as np
@@ -14,6 +14,7 @@ SKY_CROP_RATIO = 0.30
 DCP_PATCH_SIZE = 15
 DCP_OMEGA = 0.95
 LOW_LIGHT_LUMINANCE_THRESHOLD = 45.0
+GLARE_PIXEL_RATIO_THRESHOLD = 0.015
 
 FOG_BUCKETS = (
     (25, "CLEAR"),
@@ -21,6 +22,13 @@ FOG_BUCKETS = (
     (75, "MODERATE"),
     (101, "DENSE_FOG"),
 )
+
+ADVISORY_SPEEDS = {
+    "CLEAR": "Normal",
+    "HAZE": "60 km/h",
+    "MODERATE": "40 km/h",
+    "DENSE_FOG": "25 km/h max",
+}
 
 
 @dataclass(frozen=True)
@@ -36,6 +44,14 @@ class FogAnalysisResult:
     low_light: bool
     estimate_reliability: str
     sky_cropped_rows: int
+    transmission_pct: int
+    contrast_loss_pct: int
+    blur_loss_pct: int
+    visibility_meters_est: int
+    visibility_basis: str
+    advisory_speed_kmh: str
+    glare_warning: bool
+    warnings: List[str]
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -48,6 +64,14 @@ def classify_fog_score(fog_score: int) -> str:
         if clamped < upper:
             return label
     return "DENSE_FOG"
+
+
+def estimate_visibility_meters(transmission_deficit: float) -> int:
+    """Heuristic Koschmieder-inspired single-frame visibility estimate (meters)."""
+    t_eff = float(np.clip(1.0 - float(transmission_deficit), 0.06, 0.98))
+    beta_rel = max(0.22, float(-np.log(t_eff)))
+    est = 3.0 * 90.0 / beta_rel
+    return int(round(float(np.clip(est, 50.0, 1500.0))))
 
 
 def _crop_sky(bgr: np.ndarray, ratio: float = SKY_CROP_RATIO) -> Tuple[np.ndarray, int]:
@@ -117,6 +141,14 @@ def analyze_frame(bgr: np.ndarray) -> Tuple[FogAnalysisResult, bytes]:
 
     mean_luminance = float(np.mean(gray))
     low_light = mean_luminance < LOW_LIGHT_LUMINANCE_THRESHOLD
+    glare_ratio = float(np.mean(gray >= 235))
+    glare_warning = bool(low_light and glare_ratio > GLARE_PIXEL_RATIO_THRESHOLD)
+
+    warnings: List[str] = []
+    if low_light:
+        warnings.append("LOW_LIGHT_ESTIMATE")
+    if glare_warning:
+        warnings.append("HEADLIGHT_GLARE_RISK")
     estimate_reliability = "LOW_LIGHT_ESTIMATE" if low_light else "STANDARD"
 
     atmospheric_light = _estimate_atmospheric_light(bgr, low_light=low_light)
@@ -134,6 +166,8 @@ def analyze_frame(bgr: np.ndarray) -> Tuple[FogAnalysisResult, bytes]:
     )
     fog_score = int(round(float(np.clip(raw_score, 0.0, 100.0))))
     bucket = classify_fog_score(fog_score)
+    visibility_m = estimate_visibility_meters(transmission_deficit)
+    advisory_speed = ADVISORY_SPEEDS.get(bucket, "Normal")
 
     clahe_bytes = generate_clahe_preview(bgr)
     result = FogAnalysisResult(
@@ -146,6 +180,14 @@ def analyze_frame(bgr: np.ndarray) -> Tuple[FogAnalysisResult, bytes]:
         low_light=low_light,
         estimate_reliability=estimate_reliability,
         sky_cropped_rows=cropped_rows,
+        transmission_pct=int(round(transmission_deficit * 100.0)),
+        contrast_loss_pct=int(round(contrast_deficit * 100.0)),
+        blur_loss_pct=int(round(blur_deficit * 100.0)),
+        visibility_meters_est=visibility_m,
+        visibility_basis="DCP_ESTIMATE",
+        advisory_speed_kmh=advisory_speed,
+        glare_warning=glare_warning,
+        warnings=warnings,
     )
     return result, clahe_bytes
 
@@ -185,7 +227,7 @@ def main() -> None:
         out_dir.mkdir(parents=True, exist_ok=True)
 
     header = (
-        f"{'File':<30} {'Score':>5} {'Bucket':<10} {'TD':>6} "
+        f"{'File':<30} {'Score':>5} {'Bucket':<10} {'Vis(m)':>7} {'TD':>6} "
         f"{'LapVar':>8} {'RMS':>6} {'Lum':>6} {'LowLight':<8}"
     )
     print(header)
@@ -196,9 +238,9 @@ def main() -> None:
             (out_dir / f"{path.stem}_clahe.jpg").write_bytes(clahe_bytes)
         print(
             f"{path.name:<30} {res.fog_score:>5} {res.bucket:<10} "
-            f"{res.transmission_deficit:>6.3f} {res.laplacian_var:>8.1f} "
-            f"{res.rms_contrast:>6.1f} {res.mean_luminance:>6.1f} "
-            f"{str(res.low_light):<8}"
+            f"{res.visibility_meters_est:>7} {res.transmission_deficit:>6.3f} "
+            f"{res.laplacian_var:>8.1f} {res.rms_contrast:>6.1f} "
+            f"{res.mean_luminance:>6.1f} {str(res.low_light):<8}"
         )
 
 

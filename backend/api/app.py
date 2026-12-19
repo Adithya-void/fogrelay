@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from decimal import Decimal
@@ -14,6 +15,14 @@ from botocore.config import Config
 
 _BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz"
 _DECODE_MAP = {ch: idx for idx, ch in enumerate(_BASE32)}
+
+_ADVISORY_SPEEDS = {
+    "CLEAR": "Normal",
+    "HAZE": "60 km/h",
+    "MODERATE": "40 km/h",
+    "DENSE_FOG": "25 km/h max",
+}
+_SEED_REPORT_IDS = {"09c9eeacad", "0d05939c05", "3153552750"}
 
 _ddb_resource = None
 _s3_client = None
@@ -29,7 +38,9 @@ def _get_table():
 def _get_s3():
     global _s3_client
     if _s3_client is None:
-        region = os.environ.get("AWS_REGION", os.environ.get("AWS_DEFAULT_REGION", "ap-south-1"))
+        region = os.environ.get(
+            "AWS_REGION", os.environ.get("AWS_DEFAULT_REGION", "ap-south-1")
+        )
         _s3_client = boto3.client(
             "s3",
             region_name=region,
@@ -109,6 +120,17 @@ def decode_geohash_bbox(
     )
 
 
+def geohash_bounds(geohash: str) -> List[float]:
+    """Return [south, west, north, east] bounds for Leaflet rectangle overlay."""
+    c_lat, c_lon, lat_err, lon_err = decode_geohash_bbox(geohash)
+    return [
+        round(c_lat - lat_err, 6),
+        round(c_lon - lon_err, 6),
+        round(c_lat + lat_err, 6),
+        round(c_lon + lon_err, 6),
+    ]
+
+
 def get_geohash_with_neighbors(lat: float, lon: float, precision: int = 6) -> List[str]:
     """Return center precision-6 geohash plus all 8 surrounding neighbor cells."""
     center = encode_geohash(lat, lon, precision)
@@ -127,6 +149,17 @@ def get_geohash_with_neighbors(lat: float, lon: float, precision: int = 6) -> Li
     return cells
 
 
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance in kilometers between two GPS coordinates."""
+    r = 6371.0
+    p1 = math.radians(lat1)
+    p2 = math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
+    return round(2.0 * r * math.asin(min(1.0, math.sqrt(a))), 2)
+
+
 def _classify(fog_score: int) -> str:
     if fog_score < 25:
         return "CLEAR"
@@ -135,6 +168,44 @@ def _classify(fog_score: int) -> str:
     if fog_score < 75:
         return "MODERATE"
     return "DENSE_FOG"
+
+
+def _estimate_vis_from_td(td: float) -> int:
+    t_eff = max(0.06, min(0.98, 1.0 - td))
+    beta = max(0.22, -math.log(t_eff))
+    return int(round(max(50.0, min(1500.0, 270.0 / beta))))
+
+
+def _enrich_report_metrics(item: Dict[str, Any]) -> Dict[str, Any]:
+    td = float(item.get("transmission_deficit", 0.0))
+    lap_var = float(item.get("laplacian_var", 0.0))
+    rms = float(item.get("rms_contrast", 0.0))
+
+    if "transmission_pct" not in item:
+        item["transmission_pct"] = int(round(max(0.0, min(100.0, td * 100.0))))
+    if "contrast_loss_pct" not in item:
+        item["contrast_loss_pct"] = int(round(max(0.0, min(1.0, 1.0 - rms / 45.0)) * 100.0))
+    if "blur_loss_pct" not in item:
+        blur = max(0.0, min(1.0, 1.0 - (math.log1p(max(0.0, lap_var)) / math.log1p(300.0))))
+        item["blur_loss_pct"] = int(round(blur * 100.0))
+    if "visibility_meters_est" not in item:
+        item["visibility_meters_est"] = _estimate_vis_from_td(td)
+    if "visibility_basis" not in item:
+        item["visibility_basis"] = "DCP_ESTIMATE"
+    if "advisory_speed_kmh" not in item:
+        item["advisory_speed_kmh"] = _ADVISORY_SPEEDS.get(str(item.get("bucket", "CLEAR")), "Normal")
+    if "glare_warning" not in item:
+        item["glare_warning"] = False
+    if "warnings" not in item:
+        warns = []
+        if item.get("low_light"):
+            warns.append("LOW_LIGHT_ESTIMATE")
+        item["warnings"] = warns
+
+    if "source" not in item:
+        rid = str(item.get("report_id", ""))
+        item["source"] = "synthetic_seed" if rid in _SEED_REPORT_IDS else "file_upload"
+    return item
 
 
 def _reconcile_live(
@@ -150,6 +221,7 @@ def _reconcile_live(
             "conflict_reason": "",
             "report_count": 0,
             "low_light": False,
+            "glare_warning": False,
         }
 
     weighted_sum = 0.0
@@ -196,6 +268,7 @@ def _reconcile_live(
         "conflict_reason": reason,
         "report_count": len(rep_list),
         "low_light": bool(latest.get("low_light", False)),
+        "glare_warning": bool(latest.get("glare_warning", False)),
     }
 
 
@@ -243,26 +316,41 @@ def _handle_get_corridors(event: Dict[str, Any]) -> Dict[str, Any]:
     half_life = float(os.environ.get("HALF_LIFE_MINUTES", "25"))
     params = event.get("queryStringParameters") or {}
     now_epoch = int(params.get("now") or time.time())
+    include_all = str(params.get("include_all", "")).lower() in {"1", "true", "yes"}
 
     queried_cells: List[str] = []
+    neighbor_bboxes: List[Dict[str, Any]] = []
+    user_lat: float | None = None
+    user_lon: float | None = None
     cell_reports: Dict[str, List[Dict[str, Any]]] = {}
 
     if "lat" in params and "lon" in params:
         try:
-            lat = float(params["lat"])
-            lon = float(params["lon"])
+            user_lat = float(params["lat"])
+            user_lon = float(params["lon"])
         except ValueError:
             return _response(400, {"error": "Invalid lat/lon query parameters."})
-        queried_cells = get_geohash_with_neighbors(lat, lon, 6)
-        for gh in queried_cells:
-            pk = f"CELL#{gh}"
-            res = table.query(
-                KeyConditionExpression=Key("PK").eq(pk)
-                & Key("SK").begins_with("REPORT#")
-            )
-            if res.get("Items"):
-                cell_reports[pk] = res["Items"]
-    else:
+        center_gh = encode_geohash(user_lat, user_lon, 6)
+        queried_cells = get_geohash_with_neighbors(user_lat, user_lon, 6)
+        neighbor_bboxes = [
+            {
+                "geohash6": gh,
+                "bbox": geohash_bounds(gh),
+                "is_center": gh == center_gh,
+            }
+            for gh in queried_cells
+        ]
+        if not include_all:
+            for gh in queried_cells:
+                pk = f"CELL#{gh}"
+                res = table.query(
+                    KeyConditionExpression=Key("PK").eq(pk)
+                    & Key("SK").begins_with("REPORT#")
+                )
+                if res.get("Items"):
+                    cell_reports[pk] = res["Items"]
+
+    if include_all or ("lat" not in params or "lon" not in params):
         scan_kwargs: Dict[str, Any] = {}
         while True:
             page = table.scan(**scan_kwargs)
@@ -280,31 +368,49 @@ def _handle_get_corridors(event: Dict[str, Any]) -> Dict[str, Any]:
             reports, key=lambda r: int(r.get("epoch", 0)), reverse=True
         )
         summary = _reconcile_live(reports_sorted, now_epoch, half_life)
-        latest = reports_sorted[0]
+        latest = _enrich_report_metrics(dict(reports_sorted[0]))
+        gh6 = str(latest.get("geohash6", pk.replace("CELL#", "")))
+
         enriched_reports = []
-        for rep in reports_sorted[:5]:
-            item = dict(rep)
+        for rep in reports_sorted[:6]:
+            item = _enrich_report_metrics(dict(rep))
             item["raw_url"] = _presign_get(bucket, rep.get("raw_key", ""))
             item["clahe_url"] = _presign_get(bucket, rep.get("clahe_key", ""))
             enriched_reports.append(item)
 
-        corridors.append(
-            {
-                "pk": pk,
-                "geohash6": latest.get("geohash6", pk.replace("CELL#", "")),
-                "corridor_name": latest.get("corridor_name", pk),
-                "lat": latest.get("lat"),
-                "lon": latest.get("lon"),
-                **summary,
-                "latest_epoch": int(latest.get("epoch", now_epoch)),
-                "reports": enriched_reports,
-            }
-        )
+        c_lat = float(latest.get("lat", 0.0))
+        c_lon = float(latest.get("lon", 0.0))
+        corridor_obj: Dict[str, Any] = {
+            "pk": pk,
+            "geohash6": gh6,
+            "cell_bbox": geohash_bounds(gh6),
+            "corridor_name": latest.get("corridor_name", pk),
+            "source": latest.get("source", "file_upload"),
+            "lat": latest.get("lat"),
+            "lon": latest.get("lon"),
+            "visibility_meters_est": latest.get("visibility_meters_est"),
+            "advisory_speed_kmh": _ADVISORY_SPEEDS.get(summary["bucket"], "Normal"),
+            "transmission_pct": latest.get("transmission_pct"),
+            "contrast_loss_pct": latest.get("contrast_loss_pct"),
+            "blur_loss_pct": latest.get("blur_loss_pct"),
+            **summary,
+            "latest_epoch": int(latest.get("epoch", now_epoch)),
+            "reports": enriched_reports,
+        }
+        if user_lat is not None and user_lon is not None:
+            corridor_obj["distance_km"] = haversine_km(user_lat, user_lon, c_lat, c_lon)
+        corridors.append(corridor_obj)
+
+    if user_lat is not None and user_lon is not None:
+        corridors.sort(key=lambda c: float(c.get("distance_km", 99999.0)))
+    else:
+        corridors.sort(key=lambda c: int(c.get("latest_epoch", 0)), reverse=True)
 
     return _response(
         200,
         {
             "queried_cells": queried_cells,
+            "neighbor_bboxes": neighbor_bboxes,
             "corridors": corridors,
             "evaluated_at": now_epoch,
         },
@@ -350,6 +456,7 @@ def _handle_post_vote(event: Dict[str, Any]) -> Dict[str, Any]:
                 "lat": latest.get("lat", Decimal("0")),
                 "lon": latest.get("lon", Decimal("0")),
                 "corridor_name": latest.get("corridor_name", pk),
+                "source": latest.get("source", "file_upload"),
                 "fog_score": summary["fog_score"],
                 "bucket": summary["bucket"],
                 "confidence": Decimal(str(summary["confidence"])),

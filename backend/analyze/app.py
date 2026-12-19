@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Tuple
 
 import boto3
 from boto3.dynamodb.conditions import Key
+from botocore.config import Config
 
 from fog_metrics import analyze_image_bytes, classify_fog_score
 
@@ -24,7 +25,18 @@ _ddb_resource = None
 def _get_s3():
     global _s3_client
     if _s3_client is None:
-        _s3_client = boto3.client("s3")
+        region = os.environ.get(
+            "AWS_REGION", os.environ.get("AWS_DEFAULT_REGION", "ap-south-1")
+        )
+        _s3_client = boto3.client(
+            "s3",
+            region_name=region,
+            endpoint_url=f"https://s3.{region}.amazonaws.com",
+            config=Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "virtual"},
+            ),
+        )
     return _s3_client
 
 
@@ -66,7 +78,7 @@ def _to_decimal(val: float) -> Decimal:
 def _parse_s3_key(key: str, fallback_epoch: int) -> Tuple[str, int, str]:
     """Extract (geohash6, epoch, report_id) from raw/<geohash6>/<epoch>_<id>.<ext>."""
     parts = [p for p in key.split("/") if p]
-    geohash6 = parts[1] if len(parts) >= 3 else "tdr1wy"
+    geohash6 = parts[1] if len(parts) >= 3 else "tdr1p4"
     filename = parts[-1] if parts else f"{fallback_epoch}_report.jpg"
     stem = filename.rsplit(".", 1)[0]
     if "_" in stem:
@@ -163,10 +175,25 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
         now_epoch = int(time.time())
         geohash6, epoch, report_id = _parse_s3_key(raw_key, now_epoch)
+        pk = f"CELL#{geohash6}"
+        pending_sk = f"PENDING#{report_id}"
+
+        pending: Dict[str, Any] = {}
+        try:
+            p_resp = table.get_item(Key={"PK": pk, "SK": pending_sk})
+            pending = p_resp.get("Item") or {}
+        except Exception:
+            pending = {}
+
         center_lat, center_lon = decode_geohash(geohash6)
-        lat = float(metadata.get("lat", center_lat))
-        lon = float(metadata.get("lon", center_lon))
-        corridor_name = metadata.get("corridor_name", f"Corridor {geohash6}")
+        lat = float(pending.get("lat", metadata.get("lat", center_lat)))
+        lon = float(pending.get("lon", metadata.get("lon", center_lon)))
+        corridor_name = str(
+            pending.get(
+                "corridor_name", metadata.get("corridor_name", f"Corridor {geohash6}")
+            )
+        )
+        source = str(pending.get("source", metadata.get("source", "file_upload")))
 
         analysis, clahe_bytes = analyze_image_bytes(raw_bytes)
         clahe_key = f"processed/{geohash6}/{epoch}_{report_id}_clahe.jpg"
@@ -177,9 +204,8 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             ContentType="image/jpeg",
         )
 
-        pk = f"CELL#{geohash6}"
         sk = f"REPORT#{epoch}#{report_id}"
-        report_item = {
+        report_item: Dict[str, Any] = {
             "PK": pk,
             "SK": sk,
             "report_id": report_id,
@@ -188,13 +214,22 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             "lat": _to_decimal(lat),
             "lon": _to_decimal(lon),
             "corridor_name": corridor_name,
+            "source": source,
             "fog_score": analysis.fog_score,
             "bucket": analysis.bucket,
             "transmission_deficit": _to_decimal(analysis.transmission_deficit),
+            "transmission_pct": analysis.transmission_pct,
+            "contrast_loss_pct": analysis.contrast_loss_pct,
+            "blur_loss_pct": analysis.blur_loss_pct,
             "laplacian_var": _to_decimal(analysis.laplacian_var),
             "rms_contrast": _to_decimal(analysis.rms_contrast),
             "mean_luminance": _to_decimal(analysis.mean_luminance),
+            "visibility_meters_est": analysis.visibility_meters_est,
+            "visibility_basis": analysis.visibility_basis,
+            "advisory_speed_kmh": analysis.advisory_speed_kmh,
             "low_light": analysis.low_light,
+            "glare_warning": analysis.glare_warning,
+            "warnings": analysis.warnings,
             "estimate_reliability": analysis.estimate_reliability,
             "raw_key": raw_key,
             "clahe_key": clahe_key,
@@ -202,7 +237,17 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             "votes_clear": 0,
             "expires_at": epoch + ttl_seconds,
         }
+        if "accuracy_m" in pending:
+            report_item["accuracy_m"] = pending["accuracy_m"]
+        if "heading_deg" in pending:
+            report_item["heading_deg"] = pending["heading_deg"]
         table.put_item(Item=report_item)
+
+        if pending:
+            try:
+                table.delete_item(Key={"PK": pk, "SK": pending_sk})
+            except Exception:
+                pass
 
         resp = table.query(
             KeyConditionExpression=Key("PK").eq(pk) & Key("SK").begins_with("REPORT#")
@@ -217,12 +262,16 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
                 "lat": _to_decimal(lat),
                 "lon": _to_decimal(lon),
                 "corridor_name": corridor_name,
+                "source": source,
                 "fog_score": summary["fog_score"],
                 "bucket": summary["bucket"],
                 "confidence": _to_decimal(summary["confidence"]),
                 "conflict_flag": summary["conflict_flag"],
                 "report_count": summary["report_count"],
                 "low_light": summary["low_light"],
+                "glare_warning": analysis.glare_warning,
+                "visibility_meters_est": analysis.visibility_meters_est,
+                "advisory_speed_kmh": analysis.advisory_speed_kmh,
                 "latest_raw_key": raw_key,
                 "latest_clahe_key": clahe_key,
                 "updated_at": now_epoch,
@@ -233,8 +282,15 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             {
                 "pk": pk,
                 "sk": sk,
+                "report_id": report_id,
+                "lat": lat,
+                "lon": lon,
+                "corridor_name": corridor_name,
+                "source": source,
                 "fog_score": analysis.fog_score,
                 "bucket": analysis.bucket,
+                "visibility_meters_est": analysis.visibility_meters_est,
+                "advisory_speed_kmh": analysis.advisory_speed_kmh,
                 "clahe_key": clahe_key,
                 "low_light": analysis.low_light,
             }

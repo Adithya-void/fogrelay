@@ -65,12 +65,21 @@ def test_end_to_end_presign_analyze_api_and_decay(monkeypatch: pytest.MonkeyPatc
     api_mod = _load_module("api_app", ROOT / "backend" / "api" / "app.py")
     decay_mod = _load_module("decay_app", ROOT / "backend" / "decay" / "app.py")
 
-    # 1. Presign upload for Electronic City Elevated Expy
+    # 1. Presign upload with exact GPS, accuracy, road name, and live camera source
+    exact_lat, exact_lon = 12.84587, 77.66113
     presign_res = presign_mod.handler(
         {
             "requestContext": {"http": {"method": "POST"}},
             "body": json.dumps(
-                {"lat": 12.8452, "lon": 77.6602, "content_type": "image/jpeg"}
+                {
+                    "lat": exact_lat,
+                    "lon": exact_lon,
+                    "accuracy_m": 14.5,
+                    "heading_deg": 180,
+                    "corridor_name": "Hosur Elevated Flyover",
+                    "source": "camera_live",
+                    "content_type": "image/jpeg",
+                }
             ),
         },
         None,
@@ -80,8 +89,9 @@ def test_end_to_end_presign_analyze_api_and_decay(monkeypatch: pytest.MonkeyPatc
     raw_key = presign_body["key"]
     assert raw_key.startswith("raw/")
     assert len(presign_body["geohash6"]) == 6
+    assert presign_body["status"] == "AWAITING_UPLOAD"
 
-    # 2. Upload synthetic dense fog image to S3 & trigger AnalyzeFunction
+    # 2. Upload synthetic dense fog image to S3 & trigger AnalyzeFunction (without x-amz-meta)
     fog_frame = make_synthetic_road_frame(fog_alpha=0.80)
     ok, jpg_buf = cv2.imencode(".jpg", fog_frame)
     assert ok
@@ -90,7 +100,6 @@ def test_end_to_end_presign_analyze_api_and_decay(monkeypatch: pytest.MonkeyPatc
         Key=raw_key,
         Body=jpg_buf.tobytes(),
         ContentType="image/jpeg",
-        Metadata={"lat": "12.8452", "lon": "77.6602", "corridor_name": "Hosur Rd"},
     )
 
     analyze_res = analyze_mod.handler(
@@ -110,27 +119,38 @@ def test_end_to_end_presign_analyze_api_and_decay(monkeypatch: pytest.MonkeyPatc
     processed = json.loads(analyze_res["body"])["processed"][0]
     assert processed["bucket"] == "DENSE_FOG"
     assert processed["clahe_key"].startswith("processed/")
+    assert processed["corridor_name"] == "Hosur Elevated Flyover"
+    assert processed["source"] == "camera_live"
+    assert abs(processed["lat"] - exact_lat) < 0.0001
+    assert abs(processed["lon"] - exact_lon) < 0.0001
 
     # Confirm CLAHE preview exists in S3
     head_clahe = s3.head_object(Bucket=bucket_name, Key=processed["clahe_key"])
     assert head_clahe["ContentLength"] > 0
 
-    # 3. Query corridors (center + 8 neighbors)
+    # 3. Query corridors (center + 8 neighbors + bbox + distance_km + explainability)
     corridors_res = api_mod.handler(
         {
             "requestContext": {"http": {"method": "GET", "path": "/corridors"}},
             "rawPath": "/corridors",
-            "queryStringParameters": {"lat": "12.8452", "lon": "77.6602"},
+            "queryStringParameters": {"lat": str(exact_lat), "lon": str(exact_lon)},
         },
         None,
     )
     assert corridors_res["statusCode"] == 200
     corridors_body = json.loads(corridors_res["body"])
     assert len(corridors_body["queried_cells"]) == 9
+    assert len(corridors_body["neighbor_bboxes"]) == 9
     assert len(corridors_body["corridors"]) == 1
     corridor = corridors_body["corridors"][0]
     assert corridor["bucket"] == "DENSE_FOG"
+    assert corridor["source"] == "camera_live"
+    assert len(corridor["cell_bbox"]) == 4
+    assert corridor["distance_km"] == 0.0
+    assert corridor["visibility_meters_est"] < 400
+    assert corridor["advisory_speed_kmh"] == "25 km/h max"
     assert corridor["reports"][0]["clahe_url"].startswith("https://")
+    assert corridor["reports"][0]["report_id"] == presign_body["report_id"]
 
     # 4. Submit driver confirmation vote
     vote_res = api_mod.handler(

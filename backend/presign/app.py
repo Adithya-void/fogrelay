@@ -1,4 +1,4 @@
-"""Lambda handler generating S3 presigned PUT URLs for road fog snapshots."""
+"""Lambda handler generating S3 presigned PUT URLs with exact GPS pending metadata."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import json
 import os
 import time
 import uuid
+from decimal import Decimal
 from typing import Any, Dict
 
 import boto3
@@ -18,14 +19,18 @@ _ALLOWED_TYPES = {
     "image/png": "png",
     "image/webp": "webp",
 }
+_ALLOWED_SOURCES = {"camera_live", "file_upload", "synthetic_seed"}
 
 _s3_client = None
+_ddb_resource = None
 
 
 def _get_s3():
     global _s3_client
     if _s3_client is None:
-        region = os.environ.get("AWS_REGION", os.environ.get("AWS_DEFAULT_REGION", "ap-south-1"))
+        region = os.environ.get(
+            "AWS_REGION", os.environ.get("AWS_DEFAULT_REGION", "ap-south-1")
+        )
         _s3_client = boto3.client(
             "s3",
             region_name=region,
@@ -36,6 +41,16 @@ def _get_s3():
             ),
         )
     return _s3_client
+
+
+def _get_table():
+    global _ddb_resource
+    table_name = os.environ.get("REPORTS_TABLE", "")
+    if not table_name:
+        return None
+    if _ddb_resource is None:
+        _ddb_resource = boto3.resource("dynamodb")
+    return _ddb_resource.Table(table_name)
 
 
 def encode_geohash(lat: float, lon: float, precision: int = 6) -> str:
@@ -72,6 +87,10 @@ def encode_geohash(lat: float, lon: float, precision: int = 6) -> str:
             bit_idx = 0
 
     return "".join(geohash)
+
+
+def _to_decimal(val: float) -> Decimal:
+    return Decimal(str(round(float(val), 6)))
 
 
 def _cors_headers() -> Dict[str, str]:
@@ -121,11 +140,46 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             },
         )
 
+    source = str(body.get("source", "file_upload")).lower().strip()
+    if source not in _ALLOWED_SOURCES:
+        source = "file_upload"
+
+    corridor_name = str(body.get("corridor_name", "")).strip()[:80]
+    accuracy_m = body.get("accuracy_m")
+    heading_deg = body.get("heading_deg")
+
     ext = _ALLOWED_TYPES[content_type]
     geohash6 = encode_geohash(lat, lon, 6)
     epoch = int(time.time())
     report_id = uuid.uuid4().hex[:10]
     key = f"raw/{geohash6}/{epoch}_{report_id}.{ext}"
+
+    table = _get_table()
+    if table is not None:
+        pending_item: Dict[str, Any] = {
+            "PK": f"CELL#{geohash6}",
+            "SK": f"PENDING#{report_id}",
+            "report_id": report_id,
+            "geohash6": geohash6,
+            "lat": _to_decimal(lat),
+            "lon": _to_decimal(lon),
+            "corridor_name": corridor_name or f"Corridor {geohash6}",
+            "source": source,
+            "raw_key": key,
+            "epoch": epoch,
+            "expires_at": epoch + 3600,
+        }
+        if accuracy_m is not None:
+            try:
+                pending_item["accuracy_m"] = _to_decimal(float(accuracy_m))
+            except (TypeError, ValueError):
+                pass
+        if heading_deg is not None:
+            try:
+                pending_item["heading_deg"] = _to_decimal(float(heading_deg))
+            except (TypeError, ValueError):
+                pass
+        table.put_item(Item=pending_item)
 
     bucket = os.environ["IMAGES_BUCKET"]
     upload_url = _get_s3().generate_presigned_url(
@@ -147,5 +201,9 @@ def handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             "geohash6": geohash6,
             "epoch": epoch,
             "content_type": content_type,
+            "lat": round(lat, 6),
+            "lon": round(lon, 6),
+            "source": source,
+            "status": "AWAITING_UPLOAD",
         },
     )

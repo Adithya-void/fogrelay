@@ -99,10 +99,13 @@ Resources:
       Environment:
         Variables:
           IMAGES_BUCKET: !Sub "fogrelay-images-${AWS::AccountId}-${AWS::Region}"
+          REPORTS_TABLE: !Ref FogReportsTable
           ALLOWED_ORIGIN: !Ref AllowedOrigin
       Policies:
         - S3WritePolicy:
             BucketName: !Sub "fogrelay-images-${AWS::AccountId}-${AWS::Region}"
+        - DynamoDBCrudPolicy:
+            TableName: !Ref FogReportsTable
       Events:
         CreatePresignedUrl:
           Type: HttpApi
